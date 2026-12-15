@@ -3390,7 +3390,8 @@ h1 {
     'Assistance en escale / Handling':'Handling','Navigation / cartographie / Navigation / Charting':'Navigation / Charting','Expertise médicale / Medical expertise':'Medical expertise',
     'Formation CRM/SMS / CRM/SMS training':'CRM/SMS training','Autre / Other':'Other'};
   var ST_STATUS = {conforme:['Compliant','ok','Conforme'], surveillance:['Enhanced monitoring','warn','Surveillance renforcée'], suspendu:['Suspended','bad','Suspendu'], expire:['Certificate expired','bad','Certificat expiré']};
-  var DOMAINS = ['AIR-OPS','CAMO','Part 145'];
+  // 15.12.2026 — ONE CAMO : le domaine CAMO est retiré (pas d'audit CAMO par SAF International, seulement l'interface OPS / ONE CAMO).
+  var DOMAINS = ['AIR-OPS','Part 145'];
   // Bilingue FR / EN, même présentation que les autres annexes (bi-fr au-dessus, bi-en en italique)
   function B(fr, en){ return '<span class="bi"><span class="bi-fr">' + fr + '</span><span class="bi-en">' + en + '</span></span>'; }
   var SVC_FR = {'Maintenance (Part-145)':'Maintenance (Part-145)','CAMO':'CAMO','Training (ATO/DTO)':'Formation (ATO/DTO)','Dangerous goods (DG)':'Marchandises dangereuses (DG)','Other':'Autre',
@@ -3525,7 +3526,7 @@ h1 {
           var nxt = addMonths(r.recycleDate, r.period || 24), dn = daysTo(nxt), valid = !!r.recycleDate && dn !== null && dn >= 0;
           return '<tr><td class="omm-reg-name">' + esc(r.name) + '</td><td class="omm-reg-dim">' + esc(r.role) + '</td><td class="omm-reg-dim">' + esc(r.training) + '</td>'
             + '<td class="nw">' + fd(r.initDate) + '</td><td class="nw">' + fd(r.recycleDate) + '</td><td class="nw">' + (nxt ? fd(nxt) + '<br>' + tag(dn, B('Valide','Valid')) : '—') + '</td>'
-            + '<td class="omm-reg-dim">' + esc((r.domains || []).join(', ')) + '</td><td class="omm-reg-dim">' + esc(r.exclusions) + '</td>'
+            + '<td class="omm-reg-dim">' + esc((r.domains || []).filter(function(d){ return DOMAINS.indexOf(d) >= 0; }).join(', ')) + '</td><td class="omm-reg-dim">' + esc(r.exclusions) + '</td>'
             + '<td class="nw" style="text-align:center">' + esc(String(r.auditCount || 0)) + '</td>'
             + '<td><span class="omm-reg-tag ' + (valid ? 'ok' : 'bad') + '">' + (valid ? B('Habilité','Authorized') : (r.recycleDate ? B('Échue','Expired') : B('Aucun recyclage','No recurrent training'))) + '</span></td>'
             + (w ? '<td class="omm-reg-act omm-reg-noprint"><button class="btn" type="button" onclick="ommRegOpen(\'aud\',\'' + esc(r.id) + '\')" title="Modifier / Edit">✏ ' + B('Modifier','Edit') + '</button> <button class="btn danger" type="button" onclick="ommRegDel(\'aud\',\'' + esc(r.id) + '\')" title="Supprimer / Delete">🗑</button></td>' : '')
@@ -3676,7 +3677,7 @@ h1 {
       rows = REG.subcontractors.map(function(r){ return [r.ref, r.name, svcLbl(svc(r.type)), r.reg, r.cert, r.certDate, r.expiry, r.period || 12, r.lastAudit, addMonths(r.lastAudit, r.period || 12), (ST_STATUS[r.status] ? ST_STATUS[r.status][2] + ' / ' + ST_STATUS[r.status][0] : r.status), r.scope, r.notes, (r.files || []).map(function(f){ return f.name; }).join(' | ')]; });
     }else{
       head = ['Auditeur / Auditor','Fonction / Main function','Formation initiale / Initial audit training','Date formation initiale / Initial training date','Dernier recyclage / Last recurrent training','Fréquence (mois) / Frequency (months)','Prochain recyclage / Next recurrent training','Domaines autorisés / Authorized domains','Domaines exclus / Excluded domains','Audits réalisés / Audits completed','Remarques / Remarks'];
-      rows = REG.auditors.map(function(r){ return [r.name, r.role, r.training, r.initDate, r.recycleDate, r.period || 24, addMonths(r.recycleDate, r.period || 24), (r.domains || []).join(' | '), r.exclusions, r.auditCount || 0, r.notes]; });
+      rows = REG.auditors.map(function(r){ return [r.name, r.role, r.training, r.initDate, r.recycleDate, r.period || 24, addMonths(r.recycleDate, r.period || 24), (r.domains || []).filter(function(d){ return DOMAINS.indexOf(d) >= 0; }).join(' | '), r.exclusions, r.auditCount || 0, r.notes]; });
     }
     if(!rows.length){ alert('Aucune donnée / No data.'); return; }
     var csv = '\uFEFF' + [head].concat(rows).map(function(r){ return r.map(c).join(';'); }).join('\r\n');

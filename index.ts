@@ -22,7 +22,7 @@ function jwtClaims(tok: string): Record<string, unknown> {
 }
 
 const DEFAULT_WHO = [
-  "Dirigeant responsable (ACM)", "Safety Manager", "CMM", "NPFO", "NPCT", "NPGO", "NPCA / CAMO",
+  "Dirigeant responsable (ACM)", "Safety Manager", "CMM", "NPFO", "NPCT", "NPGO", "NPCA / ONE CAMO",
   "Chef de base", "Formateurs / examinateurs", "Commandant de bord", "Équipage",
   "Personnel au sol / HESLO", "Maintenance", "Organisation (direction)", "Non attribué",
 ];
@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
     if (!items.length) return json({ items: [] });
 
     const system =
-      "Tu es auditeur de conformité aéronautique (EASA Part-ORO, CAT, SPO, SPA, CAMO) chez un exploitant d'hélicoptères AS 332 Super Puma " +
+      "Tu es auditeur de conformité aéronautique (EASA Part-ORO, CAT, SPO, SPA) chez un exploitant d'hélicoptères AS 332 Super Puma " +
       "(transport, travail aérien HESLO, lutte contre les incendies). On te donne des exigences extraites d'un manuel interne. " +
       "Pour chacune, produis :\n" +
       "- q : UNE question d'audit fermée, vérifiable sur le terrain, qui reprend fidèlement l'exigence sans en changer la portée ni en ajouter. " +
