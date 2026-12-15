@@ -6354,7 +6354,7 @@ const INITIAL_EVENT_CATALOG = [
     "created_at": "2026-03-25",
     "source": "Risk Assessment SAF International - Ver 2.8 - 25.03.2026.xlsx",
     "eccairs_cat": "SCF-NP",
-    "linked_risk_id": "SMS-30"
+    "linked_risk_id": "SMS-26"
   },
   {
     "id": "EFB-7",
@@ -6369,7 +6369,7 @@ const INITIAL_EVENT_CATALOG = [
     "created_at": "2026-03-25",
     "source": "Risk Assessment SAF International - Ver 2.8 - 25.03.2026.xlsx",
     "eccairs_cat": "SCF-NP",
-    "linked_risk_id": "SMS-29"
+    "linked_risk_id": "SMS-27"
   },
   {
     "id": "EFB-8",
@@ -9295,12 +9295,266 @@ function __safMergeDetached(){
 window.safNumberingState=safNumberingState;
 window.safNumberingDetached=safNumberingDetached;
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   15.12.2026 — APP10 : CONSOLIDATION DU REGISTRE (revue FOCA de l'APP10)
+   La FOCA juge certains scénarios trop spécifiques. 51 scénarios sont absorbés
+   par 19 scénarios conservés (102 → 51). Le référentiel (sms_referentiel) n'est
+   pas modifié : la consolidation est appliquée à chaque fusion du registre,
+   de façon déterministe, sur la copie du référentiel puis après réinjection
+   des saisies utilisateur.
+   Règles :
+   - mode 'merge' : barrières des scénarios absorbés ajoutées au scénario
+     conservé (doublons exclus, numérotation reprise, origine conservée),
+     cotation retenue = la plus sévère (zone, puis gravité, puis probabilité) ;
+   - mode 'interface' (ONE CAMO) : scénarios internes au CAMO transférés au
+     registre du ONE CAMO de SAF Hélicoptères ; le scénario conservé est
+     réécrit côté exploitant, sans reprendre les barrières CAMO ;
+   - les scénarios absorbés sont archivés en entier dans merged_records du
+     scénario conservé (ORO.GEN.220) ; leurs numéros ne sont jamais réutilisés ;
+   - le marqueur consolidation empêche une seconde fusion.
+   Le détail des dangers des vols feux de nuit reste dans
+   SRA-AS332-NVIS-FF-NIGHT-2026-001 (journal des dangers du MOC).
+   ═══════════════════════════════════════════════════════════════════════════ */
+var SAF_APP10_ID   = 'APP10-2026-12-15';
+var SAF_APP10_DATE = '2026-12-15T15:30:00.000Z';
+var SAF_APP10_BY   = 'Safety Manager — APP10 consolidation (FOCA review)';
+var SAF_APP10_SRA  = 'SRA-AS332-NVIS-FF-NIGHT-2026-001';
+var SAF_APP10_PLAN = [
+  {target:'SMS-01',  sources:['SMS-87'], mode:'merge'},
+  {target:'SMS-02',  sources:['SMS-93','SMS-94'], mode:'merge'},
+  {target:'SMS-05',  sources:['SMS-80','SMS-81','SMS-82','SMS-83','SMS-85','SMS-86'], mode:'merge'},
+  {target:'SMS-09',  sources:['SMS-59'], mode:'merge'},
+  {target:'SMS-10',  sources:['SMS-16','SMS-90','SMS-91','SMS-92'], mode:'merge'},
+  {target:'SMS-11',  sources:['SMS-12','SMS-61'], mode:'merge'},
+  {target:'SMS-13',  sources:['SMS-19'], mode:'merge'},
+  {target:'SMS-20',  sources:['SMS-96'], mode:'merge'},
+  {target:'SMS-26',  sources:['SMS-30','SMS-68'], mode:'merge'},
+  {target:'SMS-27',  sources:['SMS-29'], mode:'merge'},
+  {target:'SMS-55',  sources:['SMS-95'], mode:'merge'},
+  {target:'SMS-65',  sources:['SMS-100'], mode:'merge'},
+  {target:'SMS-66',  sources:['SMS-84','SMS-98','SMS-99'], mode:'merge'},
+  {target:'SMS-71',  sources:['SMS-97'], mode:'merge'},
+  {target:'SMS-74',  sources:['SMS-75','SMS-76'], mode:'merge'},
+  {target:'SMS-77',  sources:['SMS-78','SMS-79','SMS-88','SMS-89'], mode:'merge'},
+  {target:'SMS-101', sources:['SMS-102'], mode:'merge'},
+  {target:'SMS-56',  sources:['SMS-36','SMS-37','SMS-38','SMS-39','SMS-44','SMS-47','SMS-48','SMS-49','SMS-51','SMS-53'], mode:'interface'},
+  {target:'SMS-43',  sources:['SMS-40','SMS-41','SMS-42','SMS-45','SMS-46','SMS-50','SMS-52'], mode:'interface'}
+];
+var SAF_APP10_MERGED_INTO = {};
+SAF_APP10_PLAN.forEach(function(p){ p.sources.forEach(function(s){ SAF_APP10_MERGED_INTO[s] = p.target; }); });
+window.SAF_APP10_MERGED_INTO = SAF_APP10_MERGED_INTO;
+/* Numéro d'un scénario absorbé → scénario qui le reprend (liens d'occurrences, catalogue…). */
+function safResolveRiskId(id){ id = String(id||''); return SAF_APP10_MERGED_INTO[id] || id; }
+window.safResolveRiskId = safResolveRiskId;
+
+var SAF_APP10_ZONE = {red:3, yellow:2, green:1};
+function __app10Rank(code){
+  code = String(code||'').trim().toUpperCase();
+  if(!/^[1-5][A-E]$/.test(code)) return -1;
+  var z = SAF_APP10_ZONE[(typeof ICAO_COLORS_MAP!=='undefined' && ICAO_COLORS_MAP[code]) || ''] || 0;
+  var sev = 'EDCBA'.indexOf(code.charAt(1)) + 1, prob = parseInt(code.charAt(0),10);
+  return z*100 + sev*10 + prob;
+}
+function __app10Worst(a, b){ return __app10Rank(b) > __app10Rank(a) ? b : a; }
+function __app10Norm(t){ return String(t||'').toLowerCase().replace(/^\s*\d+\s*[-.)]\s*/,'').replace(/\[[^\]]*\]/g,'').replace(/[^a-z0-9à-ÿ]+/g,' ').trim(); }
+function __app10KindLetter(k){ return k==='prevention'?'P':(k==='mitigation'?'M':'R'); }
+function __app10NextNum(risk, letter){
+  var re = new RegExp('^'+String(risk.id).replace(/[-]/g,'\\-')+'-'+letter+'(\\d+)$'), max = 0;
+  (risk.barriers||[]).concat(risk.barriers_archive||[]).forEach(function(b){
+    var m = re.exec(String(b && b.bid || '')); if(m) max = Math.max(max, parseInt(m[1],10));
+  });
+  return max + 1;
+}
+function __app10Pad(n){ return n < 10 ? '0'+n : String(n); }
+function __app10AppendUnique(base, add, sep){
+  base = String(base||'').trim(); add = String(add||'').trim();
+  if(!add) return base; if(!base) return add;
+  if(base.toLowerCase().indexOf(add.toLowerCase()) >= 0) return base;
+  return base + sep + add;
+}
+function __app10Archive(target, src){
+  var copy = JSON.parse(JSON.stringify(src));
+  delete copy.merged_records;
+  copy.archived_reason = 'Absorbed into ' + target.id + ' — ' + SAF_APP10_ID;
+  if(!Array.isArray(target.merged_records)) target.merged_records = [];
+  if(!target.merged_records.some(function(r){ return r && r.id === copy.id; })) target.merged_records.push(copy);
+}
+function __app10AddBarrier(target, kind, text, origin){
+  if(!Array.isArray(target.barriers)) target.barriers = [];
+  var key = __app10Norm(text);
+  if(target.barriers.some(function(b){ return b && b.kind===kind && b.status!=='superseded' && __app10Norm(b.text)===key; })) return null;
+  var letter = __app10KindLetter(kind), n = __app10NextNum(target, letter);
+  var seq = target.barriers.filter(function(b){ return b && b.kind===kind && b.status!=='superseded'; }).length + 1;
+  var b = {bid:target.id+'-'+letter+__app10Pad(n), kind:kind, seq:seq, text:text, status:'active', owner:'',
+           created_at:SAF_APP10_DATE, created_by:SAF_APP10_BY, supersedes:[], superseded_by:'', evidence:[],
+           origin:origin, fmt:{num:seq, pad:'', sep:'. ', tag:'', tagTrail:''}};
+  target.barriers.push(b);
+  return b;
+}
+function __app10MergeBarriers(target, src){
+  if(!Array.isArray(target.barriers)) target.barriers = [];
+  ['prevention','mitigation','recovery'].forEach(function(kind){
+    var letter = __app10KindLetter(kind);
+    var have = {};
+    target.barriers.forEach(function(b){ if(b && b.kind===kind && b.status!=='superseded') have[__app10Norm(b.text)] = 1; });
+    (src.barriers||[]).filter(function(b){ return b && b.kind===kind && b.status!=='superseded'; }).forEach(function(sb){
+      var key = __app10Norm(sb.text); if(!key || have[key]) return; have[key] = 1;
+      var nb = JSON.parse(JSON.stringify(sb));
+      var seq = target.barriers.filter(function(b){ return b && b.kind===kind && b.status!=='superseded'; }).length + 1;
+      nb.merged_from = sb.bid;
+      nb.bid = target.id + '-' + letter + __app10Pad(__app10NextNum(target, letter));
+      nb.seq = seq;
+      nb.fmt = Object.assign({pad:'', sep:'-', tag:'', tagTrail:' '}, sb.fmt || {}, {num:seq});
+      nb.origin = Object.assign({}, sb.origin || {});
+      nb.origin.also_from = (Array.isArray(nb.origin.also_from) ? nb.origin.also_from.slice() : []);
+      if(nb.origin.also_from.indexOf(src.id) < 0) nb.origin.also_from.push(src.id);
+      target.barriers.push(nb);
+    });
+  });
+}
+function __app10Renumber(target){
+  ['prevention','mitigation','recovery'].forEach(function(kind){
+    var i = 0;
+    (target.barriers||[]).forEach(function(b){
+      if(!b || b.kind!==kind || b.status==='superseded') return;
+      i++; b.seq = i; if(b.fmt && b.fmt.num!==null && typeof b.fmt.num!=='undefined') b.fmt.num = i;
+    });
+  });
+  if(typeof safBarrierSyncFields === 'function') safBarrierSyncFields(target);
+}
+function __app10History(target, reason){
+  if(!Array.isArray(target.history)) target.history = [];
+  if(target.history.some(function(h){ return h && h.action==='consolidated' && h.date===SAF_APP10_DATE; })) return;
+  target.history.push({date:SAF_APP10_DATE, by:SAF_APP10_BY, role:'admin', action:'consolidated', reason:reason});
+}
+function __app10Note(target, text){
+  var tag = '[' + SAF_APP10_ID + ']';
+  if(String(target.control_comment||'').indexOf(tag) >= 0) return;
+  target.control_comment = __app10AppendUnique(target.control_comment, tag + ' ' + text, '\n');
+}
+
+/* Réécriture côté exploitant des deux scénarios d'interface ONE CAMO. */
+function __app10SupersedeAll(target){
+  if(!Array.isArray(target.barriers_archive)) target.barriers_archive = [];
+  (target.barriers||[]).forEach(function(b){
+    if(!b || b.status==='superseded') return;
+    var a = JSON.parse(JSON.stringify(b));
+    a.status = 'superseded'; a.superseded_at = SAF_APP10_DATE; a.superseded_reason = SAF_APP10_ID + ' — ONE CAMO: barrier owned by the CAMO, outside the OMM scope';
+    target.barriers_archive.push(a);
+  });
+  target.barriers = [];
+}
+var SAF_APP10_IFACE_ORIGIN = {ref:SAF_APP10_ID, type:'review', status:'arbitrated', also_from:[],
+  rationale:'FOCA review of APP10 and ONE CAMO concept: operator-side barrier at the interface with the contracted CAMO (SAF Hélicoptères, FR.CAMO.0082).'};
+function __app10RewriteInterface43(t){
+  t.event = 'Défaillance de l’interface avec le ONE CAMO ou l’organisme Part-145 sous contrat';
+  t.undesirable_event = 'Airworthiness information or maintenance work managed by the contracted ONE CAMO (SAF Hélicoptères, FR.CAMO.0082) or by the contracted Part-145 organisation is not transmitted, reconciled or controlled at the operator interface.';
+  t.dangers = 'Unclear split of responsibilities in the ONE CAMO and Part-145 contracts; airworthiness data (AD/SB, life-limited parts, deferred defects, modifications, mass and balance) not transmitted to operations; organisational change at the ONE CAMO or the Part-145 organisation not notified to the operator; contract surveillance not performed.';
+  t.consequences = 'Aircraft operated with an unknown or incorrect airworthiness status; maintenance defect or records gap; repeated technical occurrence.';
+  t.doc_ref = 'M.A.201(ea); ORO.GEN.205; ORO.AOC.135; ONE CAMO contract (SAF Hélicoptères, FR.CAMO.0082); Part-145 contract (FR.145.0104).';
+  t.category = 'Contracted Activities / Sous-traitance';
+  t.risk_owner = 'NPCA';
+  __app10SupersedeAll(t);
+  var o = SAF_APP10_IFACE_ORIGIN;
+  __app10AddBarrier(t,'prevention','Written contracts with the ONE CAMO (M.A.201(ea)) and with the Part-145 organisation define responsibilities, information flows and the notification of organisational changes.',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'prevention','Defined interface between operations (NPCA, NPFO) and the ONE CAMO: aircraft technical log, MEL and deferred defects, restrictions, AD/SB and life-limited-part status, mass and balance after modification.',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'prevention','Contract surveillance of the ONE CAMO and of the Part-145 organisation included in the compliance monitoring programme as interface audits (ORO.GEN.205) — the CAMO system itself is audited by SAF Hélicoptères.',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'prevention','Periodic NPCA – ONE CAMO interface meeting; airworthiness-related occurrences exchanged both ways (Regulation (EU) 376/2014).',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'mitigation','Aircraft not released for operation while its airworthiness status is not confirmed by the ONE CAMO (see SMS-56).',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'mitigation','Interface finding raised to the ONE CAMO or the Part-145 organisation and followed in the CAP until closure.',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'recovery','Aircraft grounded and records reconciled with the ONE CAMO before further flight.',JSON.parse(JSON.stringify(o)));
+  __app10AddBarrier(t,'recovery','Escalation to both Accountable Managers; FOCA informed when the interface failure affects the airworthiness of an operated aircraft.',JSON.parse(JSON.stringify(o)));
+}
+function __app10RewriteInterface56(t){
+  (t.barriers||[]).forEach(function(b){ if(b && b.text) b.text = String(b.text).replace(/(^|[^E] )CAMO\/maintenance/g,'$1ONE CAMO / maintenance'); });
+  t.dangers = __app10AppendUnique(t.dangers, 'airworthiness data from the ONE CAMO not transmitted or not reconciled (AD/SB, life-limited parts, modifications, mass and balance).', '; ');
+  t.doc_ref = 'SOP MCF §5.1, §5.8, §6.1 and §9.1; M.A.201(ea); M.A.301 / M.A.403; ONE CAMO contract (SAF Hélicoptères, FR.CAMO.0082) — defect and deferred-item interface.';
+  __app10AddBarrier(t,'prevention','Before release, the NPCA confirms with the ONE CAMO the status of AD/SB, life-limited parts and modifications, and the mass and balance after any modification (M.A.201(ea) contract).',JSON.parse(JSON.stringify(SAF_APP10_IFACE_ORIGIN)));
+}
+
+/* Applique le plan sur arr (copie de travail du registre). pool = scénarios
+   du référentiel non consolidés, source des scénarios absorbés. */
+function safApp10Consolidate(arr, pool){
+  if(!Array.isArray(arr)) return arr;
+  if(typeof safNumberingDetached === 'function' && safNumberingDetached()) return arr;
+  var byId = {}; arr.forEach(function(r){ if(r && r.id) byId[r.id] = r; });
+  var poolById = {}; (Array.isArray(pool) ? pool : []).forEach(function(r){ if(r && r.id) poolById[r.id] = r; });
+  var drop = {};
+  SAF_APP10_PLAN.forEach(function(p){
+    var t = byId[p.target];
+    if(!t) return;                                   // scénario conservé absent : on ne retire rien
+    p.sources.forEach(function(s){ drop[s] = 1; });
+    if(t.consolidation === SAF_APP10_ID) return;     // déjà consolidé (saisie utilisateur postérieure)
+    var srcs = p.sources.map(function(s){ return byId[s] || poolById[s]; }).filter(Boolean);
+    var names = [];
+    // Scénario conservé sans barrières structurées : elles sont d'abord construites depuis ses champs texte.
+    if((!Array.isArray(t.barriers) || !t.barriers.length) && typeof safBarriersSync === 'function'){ try{ safBarriersSync(t,{}); }catch(e){} }
+    srcs.forEach(function(src){
+      names.push(src.id + ' « ' + String(src.event||'').trim() + ' »');
+      __app10Archive(t, src);
+      if(p.mode === 'merge'){
+        __app10MergeBarriers(t, src);
+        t.initial_risk  = __app10Worst(t.initial_risk,  src.initial_risk);
+        t.residual_risk = __app10Worst(t.residual_risk, src.residual_risk);
+        t.dangers = __app10AppendUnique(t.dangers, src.dangers, '; ');
+        t.doc_ref = __app10AppendUnique(t.doc_ref, src.doc_ref, '; ');
+      }
+      t.source_risk_ids = __app10AppendUnique(t.source_risk_ids, src.source_risk_ids, ', ');
+    });
+    if(p.mode === 'interface'){
+      if(p.target === 'SMS-43') __app10RewriteInterface43(t);
+      if(p.target === 'SMS-56') __app10RewriteInterface56(t);
+    }
+    __app10Renumber(t);
+    t.source_risk_count = String(t.source_risk_ids||'').split(/\s*[,;]\s*/).filter(Boolean).length;
+    var why = p.mode === 'merge'
+      ? 'FOCA review of APP10 (overly specific scenarios): absorbs ' + names.join(', ') + '. Barriers merged without duplicates, origin kept; rating = most severe of the merged scenarios.' + (p.sources.some(function(s){ return parseInt(s.split('-')[1],10) >= 74; }) ? ' Detailed night-firefighting hazards remain in ' + SAF_APP10_SRA + '.' : '')
+      : 'ONE CAMO (FOCA review): CAMO-internal scenarios ' + names.join(', ') + ' transferred to the risk register of the ONE CAMO (SAF Hélicoptères, FR.CAMO.0082). This scenario covers the operator side of the interface only.';
+    __app10History(t, why);
+    __app10Note(t, why + ' Ratings and barriers to be confirmed at the next SRB.');
+    t.consolidation = SAF_APP10_ID;
+  });
+  return arr.filter(function(r){ return !(r && drop[r.id] && byId[SAF_APP10_MERGED_INTO[r.id]]); });
+}
+window.safApp10Consolidate = safApp10Consolidate;
+
+/* Liens vers un scénario absorbé (occurrences, catalogue d'événements) : redirigés. */
+function safApp10RemapLinks(){
+  var touched = false;
+  function remapKey(key, fields){
+    var raw = null; try{ raw = localStorage.getItem(key); }catch(e){ return; }
+    if(!raw) return;
+    var arr; try{ arr = JSON.parse(raw); }catch(e){ return; }
+    if(!Array.isArray(arr)) return;
+    var changed = false;
+    arr.forEach(function(o){
+      if(!o || typeof o !== 'object') return;
+      fields.forEach(function(f){
+        var v = o[f];
+        if(typeof v === 'string' && SAF_APP10_MERGED_INTO[v]){ o[f] = SAF_APP10_MERGED_INTO[v]; changed = true; }
+        else if(Array.isArray(v)){
+          var nv = [], seen = {};
+          v.forEach(function(x){ var y = safResolveRiskId(x); if(y !== x) changed = true; if(!seen[y]){ seen[y] = 1; nv.push(y); } });
+          if(nv.length !== v.length) changed = true;
+          o[f] = nv;
+        }
+      });
+    });
+    if(changed){ try{ localStorage.setItem(key, JSON.stringify(arr)); touched = true; }catch(e){} }
+  }
+  remapKey('safOccurrences', ['risk_link','risk_links']);
+  remapKey('safEventCatalog', ['linked_risk_id']);
+  if(touched){ try{ if(typeof window.safCloudScheduleSave === 'function') window.safCloudScheduleSave(); }catch(e){} }
+  return touched;
+}
+window.safApp10RemapLinks = safApp10RemapLinks;
+
 /* Copie du referentiel, scenarios retires exclus. Tout chemin qui repart
    d'INITIAL_DATA passe par la, sinon les retraits sont annules. */
 function __safRefBase(){
   if(safNumberingDetached()) return [];
   var gone = safRemovedRiskSet();
-  return JSON.parse(JSON.stringify(INITIAL_DATA)).filter(function(r){ return !(r && gone[String(r.id)]); });
+  return safApp10Consolidate(JSON.parse(JSON.stringify(INITIAL_DATA)).filter(function(r){ return !(r && gone[String(r.id)]); }), null);
 }
 window.__safRefBase=__safRefBase;
 
@@ -9308,6 +9562,8 @@ function __mergeSmsDBWithCustom(){
   if(safNumberingDetached()) return __safMergeDetached.apply(null, arguments);
   var __gone = safRemovedRiskSet();
   var base=__safRefBase();
+  // APP10 (15.12.2026) : copie non consolidée du référentiel, source des scénarios absorbés.
+  var __app10Pool=JSON.parse(JSON.stringify(INITIAL_DATA)).filter(function(r){ return !(r && __gone[String(r.id)]); });
   var baseIds={};base.forEach(function(r){baseIds[r.id]=1;});
   var baseById={};base.forEach(function(r){baseById[r.id]=r;});
   var seedById={};base.forEach(function(r){
@@ -9321,6 +9577,7 @@ function __mergeSmsDBWithCustom(){
     src.forEach(function(r){
       if(!r||!/^SMS-\d{2,}$/.test(String(r.id||'')))return;
       if(__gone[String(r.id)])return;   // retire volontairement : ni base, ni custom
+      if(SAF_APP10_MERGED_INTO[String(r.id)] && baseIds[SAF_APP10_MERGED_INTO[String(r.id)]])return;   // absorbé (APP10) : archivé dans le scénario conservé
       /* Correctif 02.09.2026 : SMS-74…SMS-102 sont désormais AU référentiel.
          L'ancienne condition testait is_custom_event en premier : une copie
          localStorage antérieure, encore marquée is_custom_event, aurait été
@@ -9351,6 +9608,9 @@ function __mergeSmsDBWithCustom(){
   var _preserved=Object.keys(savedById).length;
   if(_preserved && typeof window!=='undefined' && window.console) console.info('SMS register: saisies utilisateur conservées sur '+_preserved+' scénario(s) du référentiel.');
   Object.keys(customById).sort(function(a,b){return parseInt(a.split('-')[1],10)-parseInt(b.split('-')[1],10);}).forEach(function(id){base.push(customById[id]);});
+  // APP10 : seconde passe après réinjection des saisies utilisateur (scénarios conservés repris d'une copie non consolidée).
+  base = safApp10Consolidate(base, __app10Pool);
+  try{ safApp10RemapLinks(); }catch(e){}
   return safApplyTaxonomyToDB(base);
 }
 function __forceSmsConsolidatedDB(reason){
