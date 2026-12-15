@@ -5076,6 +5076,11 @@ function updateOaciDefinitionDropdown(sel) {
 <div class="form-field"><label class="field-label">Version</label><input id="c-version" placeholder="e.g. 1.0" type="text" value="1.0"/></div>
 <div class="form-field"><label class="field-label">Version date</label><input id="c-version-date" type="date"/></div>
 </div>
+<div class="form-grid cols-1" style="margin-top:14px;"><div class="form-field form-full" style="padding:14px 16px;background:rgba(27,108,168,.08);border:1px solid rgba(27,108,168,.28);border-radius:10px;">
+<label class="field-label">Key personnel involved / Personnel clé concerné <span class="req">*</span></label>
+<div style="font-size:11px;opacity:.8;margin:2px 0 8px;">ORO.GEN.200(a)(1) &amp; ORO.GEN.210 — for each key position, state whether it is accountable for the change, consulted, informed or not affected. Required before approval.</div>
+<div id="cs-kp-table"></div>
+</div></div>
 <div class="form-grid cols-1" style="margin-top:14px;"><div class="form-field form-full"><label class="field-label">Document history</label><div id="c-history" class="rte" contenteditable="true" data-placeholder="Version history, authors, review notes, approval changes…"></div></div></div>
 </div></div>
 <div class="form-section">
@@ -12187,7 +12192,7 @@ function previewEntry() {
 // ══════════════════════════════════════════════════════════════════
 // CHANGE STUDY / MANAGEMENT OF CHANGE
 // ══════════════════════════════════════════════════════════════════
-const CHANGE_FIELDS = ['title','ref','assessment-type','workflow-status','version-num','version-note','description','detailed-description','decision-origin','root-cause-ref','impact-assessment','duration','start-date','end-date','doc-archiving','regulations','assessors','version','version-date','history','followup-comments','acm-name','acm-signature','assessors-signature','authority-approval','risk-reduction-summary','conclusions','signature','diffusion','cyber-risk-flag','cyber-risk-partis-ref','cyber-risk-description','is-no-justif','is-er','is-grav','is-sr','is-ov','is-motiv','is-res','is-v-init','is-measures','is-v-res','is-tol-justif','is-safety-impact','is-ei','is-rrsi-ref','is-rsc','is-rdsi','is-prc-name','is-prc-date','is-prc-decision','is-prc-comment'];
+const CHANGE_FIELDS = ['title','ref','assessment-type','workflow-status','version-num','version-note','description','detailed-description','decision-origin','root-cause-ref','impact-assessment','duration','start-date','end-date','doc-archiving','regulations','assessors','version','version-date','history','followup-comments','acm-name','acm-signature','assessors-signature','authority-approval','risk-reduction-summary','conclusions','signature','diffusion','cyber-risk-flag','cyber-risk-partis-ref','cyber-risk-description','is-no-justif','is-er','is-grav','is-sr','is-ov','is-motiv','is-res','is-v-init','is-measures','is-v-res','is-tol-justif','is-safety-impact','is-ei','is-rrsi-ref','is-rsc','is-rdsi','is-prc-name','is-prc-date','is-prc-decision','is-prc-comment','key-personnel'];
 // ── Assessor name list (shared dropdown) ──
 const ASSESSOR_NAMES = ['Thierry BERGERET','Xavier BOUVET','Sacha CARRERE','Julien METRO','Jean Louis CAMUS'];
 const CS_NAME_PICKERS = ['assessors','assessors-signature','signature']; // fields using the name picker
@@ -12201,6 +12206,7 @@ function csNamePickerChange(key){
   else { other.style.display='none'; other.value=''; }
 }
 function getChangeVal(key) {
+  if(key==='key-personnel') return csKpCollect();
   const el = document.getElementById('c-' + key); if(!el) return '';
   if(el.isContentEditable) return (el.textContent||'').trim()==='' ? '' : el.innerHTML;
   if(el.type === 'checkbox') return el.checked;
@@ -12211,7 +12217,86 @@ function getChangeVal(key) {
   }
   return el.value || '';
 }
+// ── Key personnel involved in the change (FOCA review of APP11, 15.12.2026) ──
+// Stored on the study as cs.key_personnel = [{role,name,involvement,note}]
+const CS_KP_ROLES = [
+  {role:'ACM',  label:'Accountable Manager',                name:'Jean Louis CAMUS'},
+  {role:'NPFO', label:'Nominated Person Flight Operations', name:'Thierry BERGERET'},
+  {role:'NPCT', label:'Nominated Person Crew Training',     name:'Thierry BERGERET'},
+  {role:'NPGO', label:'Nominated Person Ground Operations', name:'Sacha CARRERE'},
+  {role:'CMM',  label:'Compliance Monitoring Manager',      name:'Julien METRO'},
+  {role:'SM',   label:'Safety Manager',                     name:'Xavier BOUVET'}
+];
+const CS_KP_INV = [
+  ['',             '— to be assessed —'],
+  ['accountable',  'Accountable / owner of the change'],
+  ['consulted',    'Consulted'],
+  ['informed',     'Informed'],
+  ['not_affected', 'Not affected']
+];
+function _csKpEsc(v){ return String(v==null?'':v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function _csKpParse(list){
+  if(typeof list==='string'){ try{ list=JSON.parse(list); }catch(e){ list=[]; } }
+  return Array.isArray(list)?list:[];
+}
+function csKpLoad(list){
+  var host=document.getElementById('cs-kp-table'); if(!host) return;
+  list=_csKpParse(list);
+  var byRole={}; list.forEach(function(r){ if(r&&r.role) byRole[r.role]=r; });
+  var rows=CS_KP_ROLES.map(function(k){
+    var r=byRole[k.role]||{};
+    var opts=CS_KP_INV.map(function(o){ return '<option value="'+o[0]+'"'+((r.involvement||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('');
+    var nm=(r.name!=null&&r.name!=='')?r.name:k.name;
+    return '<tr data-kp-role="'+k.role+'">'
+      +'<td style="padding:4px 6px;white-space:nowrap;"><b>'+k.role+'</b><div style="font-size:10px;opacity:.75;">'+k.label+'</div></td>'
+      +'<td style="padding:4px 6px;"><input type="text" class="cs-kp-name" value="'+_csKpEsc(nm)+'" style="width:100%;"/></td>'
+      +'<td style="padding:4px 6px;"><select class="cs-kp-inv" style="width:100%;">'+opts+'</select></td>'
+      +'<td style="padding:4px 6px;"><input type="text" class="cs-kp-note" value="'+_csKpEsc(r.note||'')+'" placeholder="Role in the change, actions, sign-off…" style="width:100%;"/></td>'
+      +'</tr>';
+  }).join('');
+  host.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>'
+    +'<th style="text-align:left;padding:4px 6px;width:22%;">Position</th><th style="text-align:left;padding:4px 6px;width:20%;">Name</th>'
+    +'<th style="text-align:left;padding:4px 6px;width:24%;">Involvement</th><th style="text-align:left;padding:4px 6px;">Comment</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  host.querySelectorAll('input,select').forEach(function(el){
+    el.addEventListener('change',function(){ if(typeof window.safCloudScheduleSave==='function') window.safCloudScheduleSave(); });
+  });
+}
+function csKpCollect(){
+  var host=document.getElementById('cs-kp-table'); if(!host) return [];
+  if(!host.querySelector('tr[data-kp-role]')) csKpLoad([]);
+  return Array.prototype.map.call(host.querySelectorAll('tr[data-kp-role]'),function(tr){
+    return { role: tr.getAttribute('data-kp-role'),
+             name: ((tr.querySelector('.cs-kp-name')||{}).value||'').trim(),
+             involvement: (tr.querySelector('.cs-kp-inv')||{}).value||'',
+             note: ((tr.querySelector('.cs-kp-note')||{}).value||'').trim() };
+  });
+}
+// Approval gate: every key position assessed, at least one accountable, names present for involved positions
+function csKpErrors(list){
+  list=_csKpParse(list);
+  if(!list.length) return ['Key personnel not identified'];
+  var errs=[];
+  var pending=list.filter(function(r){return !r.involvement;}).map(function(r){return r.role;});
+  if(pending.length) errs.push('Key personnel involvement not assessed: '+pending.join(', '));
+  if(!list.some(function(r){return r.involvement==='accountable';})) errs.push('No key person identified as accountable for the change');
+  if(list.some(function(r){return r.involvement && r.involvement!=='not_affected' && !String(r.name||'').trim();})) errs.push('Name missing for an involved key position');
+  return errs;
+}
+function csKpReportHTML(list){
+  list=_csKpParse(list);
+  if(!list.length) return '<p style="color:#CC2200;font-size:10px;">Key personnel not documented for this change study.</p>';
+  var lab={}; CS_KP_INV.forEach(function(o){lab[o[0]]=o[1];});
+  var rlab={}; CS_KP_ROLES.forEach(function(k){rlab[k.role]=k.label;});
+  return '<table style="margin-bottom:12px"><thead><tr><th>Position</th><th>Name</th><th>Involvement</th><th>Comment</th></tr></thead><tbody>'
+    +list.map(function(r){
+      return '<tr><td style="font-weight:600;width:200px;">'+_csKpEsc(r.role)+' — '+_csKpEsc(rlab[r.role]||'')+'</td><td>'+_csKpEsc(r.name||'—')+'</td><td>'
+        +(r.involvement?_csKpEsc(lab[r.involvement]||r.involvement):'<span style="color:#CC2200;">To be assessed</span>')+'</td><td>'+_csKpEsc(r.note||'—')+'</td></tr>';
+    }).join('')+'</tbody></table>';
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ csKpLoad([]); }); else csKpLoad([]);
+
 function setChangeVal(key, value) {
+  if(key==='key-personnel'){ csKpLoad(value); return; }
   const el = document.getElementById('c-' + key); if(!el) return;
   if(el.isContentEditable) { el.innerHTML = value || ''; return; }
   if(el.type === 'checkbox') { el.checked = !!value; return; }
@@ -12251,6 +12336,21 @@ function saveChangeStudy(_silent) {
   if(missing.length && !_silent) { showToast('Please fill required fields: ' + missing.join(', '), 'error'); return; }
   const data = collectChangeStudy();
   if(typeof isxMocGate==='function' && !isxMocGate(data, _silent)) return;
+  if(data.workflow_status==='approved'){
+    // Key personnel gate (same pattern as isxMocGate): studies approved before the rule are left alone
+    var _kpPrev=CHANGE_STUDIES.find(function(x){return x&&x.ref===data.ref;});
+    var _kpErr=(_kpPrev&&_kpPrev.workflow_status==='approved')?[]:csKpErrors(data.key_personnel);
+    if(_kpErr.length){
+      if(_silent){
+        var _kpBack=(_kpPrev&&_kpPrev.workflow_status&&_kpPrev.workflow_status!=='approved')?_kpPrev.workflow_status:'review';
+        data.workflow_status=_kpBack; var _kps=document.getElementById('c-workflow-status'); if(_kps)_kps.value=_kpBack; csRenderWorkflowBar(_kpBack);
+      } else {
+        showToast('Cannot approve — '+_kpErr.join(' · '),'error');
+        var _kh=document.getElementById('cs-kp-table'); if(_kh&&_kh.scrollIntoView) _kh.scrollIntoView({behavior:'smooth',block:'center'});
+        return;
+      }
+    }
+  }
   if(_silent && (!data.ref || data.ref.replace(/^MOC-?/,'').trim()==='')) return;
   var _autoOldRef = window.__safAutoMocRef || window.__safStorageMocRef || '';
   var idx = CHANGE_STUDIES.findIndex(x => x.ref === data.ref);
@@ -12383,6 +12483,7 @@ function clearAllChangeStudy(startNew) {
   // Reset form fields
   const form = document.getElementById('change-form');
   if (form) form.reset();
+  csKpLoad([]);
   setChangeVal('version', '1.0');
   setChangeVal('version-date', new Date().toISOString().split('T')[0]);
   var _wh=document.getElementById('c-workflow-status'); if(_wh) _wh.value='draft';
@@ -13409,6 +13510,8 @@ function _buildChangeStudyReport(cs) {
       <tr><td style="font-weight:600">Applicable regulations</td><td>${_csNl2br(cs.regulations)}</td></tr>
       <tr><td style="font-weight:600">Assessors</td><td>${cs.assessors||'—'}</td></tr>
     </table>
+    <h3 style="margin:6px 0 4px;">Key personnel involved</h3>
+    ${csKpReportHTML(cs.key_personnel)}
 
     <h2>2 — Detailed Description</h2><p style="margin-bottom:12px">${_csNl2br(cs.detailed_description)}</p>
 
@@ -13448,7 +13551,7 @@ function _buildChangeStudyReport(cs) {
     ${linkedRisks.length ? `<h2>Linked Risks (${linkedRisks.length})</h2><table><thead><tr><th>ID</th><th>Initial</th><th>Residual (current)</th><th>Residual target</th><th>Event</th><th>Prevention</th><th>Mitigation</th><th>Recovery</th></tr></thead><tbody>${riskRows}</tbody></table>` : ''}
   `;
 
-  const headerBrand = `<div style="font-family:'IBM Plex Sans',sans-serif;font-size:20px;font-weight:700;color:#0D1B2A;white-space:nowrap;">APP09 - OMM Management of change</div>`;
+  const headerBrand = `<div style="font-family:'IBM Plex Sans',sans-serif;font-size:20px;font-weight:700;color:#0D1B2A;white-space:nowrap;">APP11 - OMM Management of change</div>`;
   return { title: 'Change Study — ' + (cs.ref||''), bodyHTML, headerBrand };
 }
 
@@ -21478,6 +21581,7 @@ function renderSavedCSList(){
 
 function loadCSIntoForm(ref){
   var cs=CHANGE_STUDIES.find(function(x){return x.ref===ref;}); if(!cs) return;
+  csKpLoad(cs.key_personnel||[]);
   CHANGE_FIELDS.forEach(function(k){var val=cs[k.replaceAll('-','_')];if(val!==undefined)setChangeVal(k,val);});
   var a=document.getElementById('c-authority-approval');if(a)a.checked=!!cs.authority_approval;
   var fd=document.getElementById('c-foca-approval-data');var fnm=document.getElementById('c-foca-approval-name');
