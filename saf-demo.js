@@ -33,8 +33,9 @@
     fleet_add_base: 1, fleet_delete_base: 1, fleet_set_assignment: 1, fleet_alert_ack: 1,
     fleet_b3_test_alert: 1, fleet_push_set_recipient: 1, portal_notify_now: 1
   };
-  /* Fonctions Edge autorisées en démo (journal des connexions) ; les autres sont simulées. */
-  var FN_ALLOWED = { 'sms-login-notify': 1 };
+  /* Fonctions Edge autorisées en démo : journal des connexions et relais en lecture seule
+     (METAR/TAF et couches OPS du suivi flotte, 16.12.2026) ; les autres sont simulées. */
+  var FN_ALLOWED = { 'sms-login-notify': 1, 'fleet-metar': 1, 'ops-map': 1 };
 
   function sessionEmail() {
     try {
